@@ -598,12 +598,15 @@ async function init() {
     if (m) openDetail(decodeURIComponent(m[1]), { push: false });
   } catch (err) {
     console.error(err);
-    $('#list').setAttribute('aria-busy', 'false');
-    $('#list').innerHTML = `<div class="empty"><b>โหลดข้อมูลกิจกรรมไม่สำเร็จ</b><span>ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง</span><button type="button" class="btn-ghost" id="retry">ลองใหม่</button></div>`;
-    $('#retry').addEventListener('click', () => location.reload());
-    $('#summary').textContent = '';
-    $('#monthNav').hidden = true;
-    $('#hidePastWrap').hidden = true;
+    const box = $('#list');
+    if (box) {
+      box.setAttribute('aria-busy', 'false');
+      box.innerHTML = `<div class="empty"><b>โหลดข้อมูลกิจกรรมไม่สำเร็จ</b><span>ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง</span><button type="button" class="btn-ghost" id="retry">ลองใหม่</button><span class="err-detail">${esc(err && err.message ? err.message : err)}</span></div>`;
+      $('#retry')?.addEventListener('click', () => location.reload());
+    }
+    const hide = sel => { const el = $(sel); if (el) el.hidden = true; };
+    ['#monthNav', '#hidePastWrap', '#unitBtns'].forEach(hide);
+    const sm = $('#summary'); if (sm) sm.textContent = '';
   }
 }
 
