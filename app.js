@@ -284,10 +284,10 @@ function currentList() {
 
   list = byUnit(list);
 
-  if (!searching && state.hidePast) {
+  if (!searching && state.view !== 'month' && state.hidePast) {
     const upcoming = list.filter(e => !isPast(e));
-    // เดือนที่ผ่านมาแล้วทั้งเดือน → แสดงทั้งหมดแทนที่จะว่าง
-    if (state.view === 'month' ? upcoming.length > 0 : true) { hiddenPast = list.length - upcoming.length; list = upcoming; }
+    hiddenPast = list.length - upcoming.length;
+    list = upcoming;
   }
   return { list, hiddenPast, searching };
 }
@@ -299,14 +299,14 @@ function tagsLine(e) {
   return [`<b>${esc(e.unitDisplay)}</b>`, esc(e.priority), e.category ? esc(e.category) : ''].filter(Boolean).join(' · ');
 }
 
-function cardHTML(e, { showDate = false, compact = false } = {}) {
+function cardHTML(e, { showDate = false } = {}) {
   const st = statusOf(e);
+  const hot = e.priority.includes('สำคัญมาก') ? ' · สำคัญมาก' : '';
   return `<a class="card u-${e.unitCode}${st.past ? ' is-past' : ''}" href="#e=${encodeURIComponent(e.id)}" data-id="${esc(e.id)}">
     <div class="card-top"><span class="date">${esc(showDate ? fullDate(e) : shortDate(e))}</span>${st.label ? `<span class="when ${st.cls}">${esc(st.label)}</span>` : ''}</div>
     <h3 class="title">${esc(e.title)}</h3>
     <p class="meta">${esc(e.location)}</p>
-    ${compact ? '' : `<p class="meta">${esc(e.audience)}</p>`}
-    <p class="tags">${tagsLine(e)}</p>
+    <p class="tags"><b>${esc(e.unitDisplay)}</b>${hot}</p>
   </a>`;
 }
 
@@ -316,41 +316,14 @@ function emptyHTML(title, text, action) {
   return `<div class="empty"><b>${esc(title)}</b><span>${text}</span>${btn}</div>`;
 }
 
-function renderFilters() {
-  const chips = ['', 'AD', 'HD', 'PD', 'MD', 'CD', 'TBC'].map(c =>
-    `<button type="button" class="fchip ${c ? 'u-' + c : 'all'}" data-unit="${c}" aria-pressed="${state.unit === c}">${c ? `<b>${c === 'TBC' ? '?' : c}</b> ${UNITS[c].short}` : 'ทั้งหมด'}</button>`);
-  $('#unitFilters').innerHTML = chips.join('');
-}
-
-function renderMonthBar() {
+function renderMonthNav() {
   const months = allMonths();
-  const nowKey = monthKey(TODAY);
-  const bar = $('#monthBar');
-  bar.innerHTML = months.map(k => {
-    const [y, m] = k.split('-').map(Number);
-    const n = byUnit(state.events).filter(e => overlapsMonth(e, k)).length;
-    return `<button type="button" class="pill${k === nowKey ? ' now' : ''}${n ? '' : ' zero'}" data-month="${k}" aria-pressed="${k === state.month}" aria-label="${monthLabel(k)} ${n} กิจกรรม">
-      <b>${TH_SHORT[m - 1]} ${String(y + 543).slice(-2)}</b><small>${n ? n + ' รายการ' : 'ไม่มี'}</small></button>`;
-  }).join('');
-  centerActivePill(false);
-}
-function centerActivePill(smooth = true) {
-  const bar = $('#monthBar'), el = bar.querySelector('[aria-pressed="true"]');
-  if (!el || bar.hidden) return;
-  bar.scrollTo({ left: el.offsetLeft - (bar.clientWidth - el.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' });
-}
-
-function renderNext() {
-  const sec = $('#upNext');
-  const show = state.view === 'month' && !normalizeText(state.q);
-  const cands = byUnit(state.events)
-    .filter(e => !isPast(e) && !e.tbd)
-    .sort((a, b) => (a.start < TODAY ? TODAY : a.start).localeCompare(b.start < TODAY ? TODAY : b.start) || (dayDiff(a.end, a.start) - dayDiff(b.end, b.start)))
-    .slice(0, 6);
-  if (!show || !cands.length) { sec.hidden = true; return; }
-  sec.hidden = false;
-  $('#upNextSub').textContent = '';
-  $('#upNextRow').innerHTML = cands.map(e => cardHTML(e, { compact: true })).join('');
+  const sel = $('#monthSelect');
+  sel.innerHTML = months.map(k => `<option value="${k}">${esc(monthLabel(k))}</option>`).join('');
+  sel.value = state.month;
+  const i = months.indexOf(state.month);
+  $('#prevM').disabled = i <= 0;
+  $('#nextM').disabled = i < 0 || i >= months.length - 1;
 }
 
 function renderList() {
@@ -359,33 +332,29 @@ function renderList() {
   const notice = $('#notice');
   const month = state.view === 'month' && !searching;
 
-  // แถบสรุป (บรรทัดหลัก + บรรทัดรอง)
-  let main, subs = [];
-  if (searching) { main = `พบ ${list.length} กิจกรรม`; subs.push(`สำหรับ “${state.q.trim()}”`); }
-  else if (month) { main = monthLabel(state.month); subs.push(`${list.length} กิจกรรม`); }
-  else if (state.view === 'required') { main = 'กิจกรรมบังคับ/สำคัญ'; subs.push(`${list.length} รายการ`); }
-  else { main = 'กิจกรรมทั้งหมด'; subs.push(`${list.length} รายการ`); }
-  if (hiddenPast) subs.push(`ซ่อนที่ผ่านแล้ว ${hiddenPast}`);
-  $('#summary').innerHTML = `<b>${esc(main)}</b><small>${esc(subs.join(' · '))}</small>`;
+  let text;
+  if (searching) text = `พบ ${list.length} กิจกรรมสำหรับ “${state.q.trim()}”`;
+  else if (month) text = `${list.length} กิจกรรมในเดือนนี้`;
+  else if (state.view === 'required') text = `กิจกรรมบังคับ/สำคัญ ${list.length} รายการ`;
+  else text = `กิจกรรมทั้งหมด ${list.length} รายการ`;
+  if (hiddenPast) text += ` · ซ่อนที่ผ่านแล้ว ${hiddenPast}`;
+  $('#summary').textContent = text;
 
-  // ข้อความแนะนำในมุมมอง "บังคับ"
   if (state.view === 'required' && !searching) {
     notice.hidden = false;
-    notice.innerHTML = `<span>รวมกิจกรรมที่ปฏิทินระบุว่า “สำคัญ” และกิจกรรมหลักของนักศึกษา เช่น ปฐมนิเทศ ไหว้ครู ตรวจสุขภาพ ปฏิทินต้นทางไม่ได้แยกกิจกรรมบังคับโดยตรง โปรดตรวจสอบประกาศหรือสอบถามอาจารย์ที่ปรึกษาอีกครั้ง</span>`;
+    notice.innerHTML = '<span>รวมกิจกรรมที่ปฏิทินระบุว่า “สำคัญ” และกิจกรรมหลักของนักศึกษา เช่น ปฐมนิเทศ ไหว้ครู ตรวจสุขภาพ ปฏิทินต้นทางไม่ได้แยกกิจกรรมบังคับโดยตรง โปรดตรวจสอบประกาศหรือสอบถามอาจารย์ที่ปรึกษาอีกครั้ง</span>';
   } else notice.hidden = true;
 
-  // เนื้อหา
   if (!list.length) {
     const resetAct = state.unit ? 'reset' : '';
     box.innerHTML = searching
       ? emptyHTML('ไม่พบกิจกรรมที่ตรงกับคำค้น', 'ลองค้นด้วยคำสั้น ๆ เช่น “กยศ” “ปฐมนิเทศ” “คณะ” หรือ “หอพัก”', resetAct)
-      : state.view === 'month'
-        ? emptyHTML('เดือนนี้ยังไม่มีกิจกรรม', state.unit ? 'ลองเปลี่ยนหน่วยกิจกรรม หรือเลือกเดือนอื่น' : 'เลือกเดือนอื่นจากแถบด้านบน', resetAct)
+      : month
+        ? emptyHTML('เดือนนี้ยังไม่มีกิจกรรม', state.unit ? 'ลองเปลี่ยนหน่วยกิจกรรม หรือเลือกเดือนอื่น' : 'เลือกเดือนอื่นจากด้านบน', resetAct)
         : emptyHTML('ไม่มีกิจกรรมที่กำลังจะถึง', 'กิจกรรมในหมวดนี้ผ่านไปแล้วทั้งหมด หรือไม่มีรายการตรงกับตัวกรอง', state.hidePast ? 'showpast' : resetAct);
   } else if (month || searching) {
     box.innerHTML = list.map(e => cardHTML(e, { showDate: searching })).join('');
   } else {
-    // จัดกลุ่มตามเดือนที่เริ่ม
     let html = '', cur = '', count = 0, buf = '';
     const flush = () => { if (cur) html += `<h2 class="group-h">${esc(monthLabel(cur))}<span>${count}</span></h2>${buf}`; };
     list.forEach(e => {
@@ -401,9 +370,11 @@ function renderList() {
 
 function renderChrome() {
   const searching = !!normalizeText(state.q);
-  $('#monthBar').hidden = !(state.view === 'month' && !searching);
-  $('#hidePastWrap').hidden = searching;
+  const month = state.view === 'month' && !searching;
+  $('#monthNav').hidden = !month;
+  $('#hidePastWrap').hidden = month || searching;
   $('#hidePast').checked = state.hidePast;
+  $('#unitSelect').value = state.unit;
   $$('.dock-item[data-view]').forEach(b => {
     if (b.dataset.view === state.view && !searching) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
@@ -411,12 +382,9 @@ function renderChrome() {
 }
 
 function render() {
-  renderFilters();
-  renderMonthBar();
-  renderNext();
+  renderMonthNav();
   renderChrome();
   renderList();
-  centerActivePill(false);
 }
 
 /* =========================================================
@@ -428,8 +396,9 @@ function setView(view) {
   render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
-function setUnit(code) { state.unit = state.unit === code ? '' : code; render(); }
-function setMonth(key) { state.month = key; render(); centerActivePill(true); }
+function setUnit(code) { state.unit = code; render(); }
+function setMonth(key) { state.month = key; render(); }
+function stepMonth(d) { const m = allMonths(); const i = m.indexOf(state.month) + d; if (i >= 0 && i < m.length) setMonth(m[i]); }
 function resetFilters() { state.unit = ''; state.q = ''; $('#q').value = ''; render(); }
 
 let toastTimer;
@@ -571,8 +540,6 @@ document.addEventListener('click', ev => {
     ev.preventDefault(); openDetail(card.dataset.id); return;
   }
   const view = t.closest('[data-view]'); if (view) { setView(view.dataset.view); return; }
-  const unit = t.closest('[data-unit]'); if (unit) { setUnit(unit.dataset.unit); return; }
-  const month = t.closest('[data-month]'); if (month) { setMonth(month.dataset.month); return; }
   const act = t.closest('[data-action]');
   if (act) {
     const e = state.events.find(x => x.id === openId);
@@ -587,7 +554,7 @@ const qInput = $('#q');
 let qTimer;
 qInput.addEventListener('input', () => {
   clearTimeout(qTimer);
-  qTimer = setTimeout(() => { state.q = qInput.value; renderChrome(); renderNext(); renderList(); }, 80);
+  qTimer = setTimeout(() => { state.q = qInput.value; renderChrome(); renderList(); }, 80);
   $('#qClear').hidden = !qInput.value;
 });
 qInput.addEventListener('keydown', ev => {
@@ -595,6 +562,10 @@ qInput.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') { qInput.value = ''; qInput.dispatchEvent(new Event('input')); }
 });
 $('#qClear').addEventListener('click', () => { qInput.value = ''; qInput.dispatchEvent(new Event('input')); qInput.focus(); });
+$('#unitSelect').addEventListener('change', ev => setUnit(ev.target.value));
+$('#monthSelect').addEventListener('change', ev => setMonth(ev.target.value));
+$('#prevM').addEventListener('click', () => stepMonth(-1));
+$('#nextM').addEventListener('click', () => stepMonth(1));
 $('#hidePast').addEventListener('change', ev => { state.hidePast = ev.target.checked; setPref('hidePast', state.hidePast); renderList(); });
 
 // เปลี่ยนวันแล้วกลับมาเปิดแอป → คำนวณ "วันนี้" ใหม่
@@ -618,7 +589,7 @@ async function init() {
     $('#list').innerHTML = `<div class="empty"><b>โหลดข้อมูลกิจกรรมไม่สำเร็จ</b><span>ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง</span><button type="button" class="btn-ghost" id="retry">ลองใหม่</button></div>`;
     $('#retry').addEventListener('click', () => location.reload());
     $('#summary').textContent = '';
-    $('#monthBar').hidden = true;
+    $('#monthNav').hidden = true;
     $('#hidePastWrap').hidden = true;
   }
 }
