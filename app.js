@@ -295,18 +295,21 @@ function currentList() {
 /* =========================================================
    เรนเดอร์
    ========================================================= */
-function tagsLine(e) {
-  return [`<b>${esc(e.unitDisplay)}</b>`, esc(e.priority), e.category ? esc(e.category) : ''].filter(Boolean).join(' · ');
+/** ข้อความหน่วย เช่น "HD สุขภาพ · 4 หน่วย" */
+function unitText(e) {
+  if (e.unitCode === 'TBC') return 'รอตรวจสอบหน่วย';
+  const credits = e.unitCredits ? ` · ${e.unitCredits} หน่วย` : '';
+  return `${e.unitCode} ${UNITS[e.unitCode].short}${credits}`;
 }
 
 function cardHTML(e, { showDate = false } = {}) {
   const st = statusOf(e);
-  const hot = e.priority.includes('สำคัญมาก') ? ' · สำคัญมาก' : '';
+  const hot = e.priority.includes('สำคัญมาก') ? '<span class="hot"> · สำคัญมาก</span>' : '';
   return `<a class="card u-${e.unitCode}${st.past ? ' is-past' : ''}" href="#e=${encodeURIComponent(e.id)}" data-id="${esc(e.id)}">
-    <div class="card-top"><span class="date">${esc(showDate ? fullDate(e) : shortDate(e))}</span>${st.label ? `<span class="when ${st.cls}">${esc(st.label)}</span>` : ''}</div>
+    <div class="card-top"><span class="uchip">${esc(unitText(e))}</span>${st.label ? `<span class="when ${st.cls}">${esc(st.label)}</span>` : ''}</div>
+    <p class="date">${esc(showDate ? fullDate(e) : shortDate(e))}${hot}</p>
     <h3 class="title">${esc(e.title)}</h3>
     <p class="meta">${esc(e.location)}</p>
-    <p class="tags"><b>${esc(e.unitDisplay)}</b>${hot}</p>
   </a>`;
 }
 
@@ -314,6 +317,11 @@ function emptyHTML(title, text, action) {
   const btn = action === 'reset' ? '<button type="button" class="btn-ghost" data-action="reset">ล้างตัวกรอง</button>'
     : action === 'showpast' ? '<button type="button" class="btn-ghost" data-action="showpast">แสดงกิจกรรมที่ผ่านแล้ว</button>' : '';
   return `<div class="empty"><b>${esc(title)}</b><span>${text}</span>${btn}</div>`;
+}
+
+function renderUnits() {
+  const btn = (code, big, small) => `<button type="button" class="ubtn ${code ? 'u-' + code : 'all'}" data-unit="${code}" aria-pressed="${state.unit === code}"><b>${big}</b>${small ? `<small>${small}</small>` : ''}</button>`;
+  $('#unitBtns').innerHTML = btn('', 'ทั้งหมด', '') + ['AD', 'HD', 'PD', 'MD', 'CD'].map(c => btn(c, c, UNITS[c].short)).join('');
 }
 
 function renderMonthNav() {
@@ -337,6 +345,7 @@ function renderList() {
   else if (month) text = `${list.length} กิจกรรมในเดือนนี้`;
   else if (state.view === 'required') text = `กิจกรรมบังคับ/สำคัญ ${list.length} รายการ`;
   else text = `กิจกรรมทั้งหมด ${list.length} รายการ`;
+  if (state.unit && UNITS[state.unit]) text += ` · ด้าน ${state.unit} ${UNITS[state.unit].name}`;
   if (hiddenPast) text += ` · ซ่อนที่ผ่านแล้ว ${hiddenPast}`;
   $('#summary').textContent = text;
 
@@ -374,7 +383,6 @@ function renderChrome() {
   $('#monthNav').hidden = !month;
   $('#hidePastWrap').hidden = month || searching;
   $('#hidePast').checked = state.hidePast;
-  $('#unitSelect').value = state.unit;
   $$('.dock-item[data-view]').forEach(b => {
     if (b.dataset.view === state.view && !searching) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
@@ -382,6 +390,7 @@ function renderChrome() {
 }
 
 function render() {
+  renderUnits();
   renderMonthNav();
   renderChrome();
   renderList();
@@ -414,7 +423,8 @@ let openId = null;
 
 function sheetHTML(e) {
   const st = statusOf(e);
-  const credits = e.unitCode !== 'TBC' && e.unitCredits ? e.unitCredits : '?';
+  const known = e.unitCode !== 'TBC';
+  const credits = known && e.unitCredits ? e.unitCredits : '';
   const rows = [
     ['วัน/เวลา', fullDate(e, true) + (st.past ? ' · ผ่านไปแล้ว' : st.label ? ` · ${st.label}` : '')],
     ['สถานที่', e.location],
@@ -422,14 +432,17 @@ function sheetHTML(e) {
     ['ผู้รับผิดชอบ', e.owner || e.group],
     ['ควรเตรียม', e.prepare],
   ].filter(r => r[1]);
+  const sub = [e.priority, e.category].filter(Boolean).join(' · ');
   return `
-    <p class="sheet-tags">${tagsLine(e)}</p>
     <h2 id="sheetTitle">${esc(e.title)}</h2>
-    <dl class="rows">${rows.map(([k, v]) => `<div class="row"><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+    ${sub ? `<p class="sheet-tags">${esc(sub)}</p>` : ''}
     <div class="unit-box u-${e.unitCode}">
-      <div class="unit-big"><b>${esc(credits)}</b> <span>${e.unitCode === 'TBC' ? 'SAMS' : esc(e.unitCode)}</span></div>
-      <div><b class="name">${esc(e.unitName)}</b><p>${esc(e.unitStatus)}</p></div>
-    </div>`;
+      <p class="unit-lead">${known ? 'กิจกรรมนี้ให้หน่วยด้าน' : 'ยังไม่ทราบหน่วยกิจกรรม'}</p>
+      <p class="unit-main"><b>${esc(known ? e.unitCode : '?')}</b> ${esc(known ? e.unitName : 'รอตรวจสอบ')}</p>
+      ${credits ? `<p class="unit-credit"><b>${esc(credits)}</b> หน่วย</p>` : ''}
+      <p class="unit-note">${esc(e.unitStatus)}</p>
+    </div>
+    <dl class="rows">${rows.map(([k, v]) => `<div class="row"><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
 }
 
 function actionsHTML(e) {
@@ -540,6 +553,7 @@ document.addEventListener('click', ev => {
     ev.preventDefault(); openDetail(card.dataset.id); return;
   }
   const view = t.closest('[data-view]'); if (view) { setView(view.dataset.view); return; }
+  const unit = t.closest('[data-unit]'); if (unit) { setUnit(state.unit === unit.dataset.unit ? '' : unit.dataset.unit); return; }
   const act = t.closest('[data-action]');
   if (act) {
     const e = state.events.find(x => x.id === openId);
@@ -562,7 +576,6 @@ qInput.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') { qInput.value = ''; qInput.dispatchEvent(new Event('input')); }
 });
 $('#qClear').addEventListener('click', () => { qInput.value = ''; qInput.dispatchEvent(new Event('input')); qInput.focus(); });
-$('#unitSelect').addEventListener('change', ev => setUnit(ev.target.value));
 $('#monthSelect').addEventListener('change', ev => setMonth(ev.target.value));
 $('#prevM').addEventListener('click', () => stepMonth(-1));
 $('#nextM').addEventListener('click', () => stepMonth(1));
