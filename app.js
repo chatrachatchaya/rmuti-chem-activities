@@ -216,12 +216,13 @@ function statusOf(e) {
   return { label: '', cls: '' };
 }
 
-function datePartsOf(e) {
+const TH_DAY_SHORT = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+function shortDate(e) {
   const s = parseISO(e.start), t = parseISO(e.end);
-  if (e.tbd) return { top: '—', bot: TH_SHORT[s.getMonth()], long: false };
-  if (e.start === e.end) return { top: String(s.getDate()), bot: TH_SHORT[s.getMonth()], long: false };
-  if (s.getMonth() === t.getMonth() && s.getFullYear() === t.getFullYear()) return { top: `${s.getDate()}–${t.getDate()}`, bot: TH_SHORT[s.getMonth()], long: true, tight: false };
-  return { top: `${s.getDate()} ${TH_SHORT[s.getMonth()]}`, bot: `– ${t.getDate()} ${TH_SHORT[t.getMonth()]}`, long: true, tight: true };
+  if (e.tbd) return `ยังไม่กำหนดวัน (${TH_SHORT[s.getMonth()]})`;
+  if (e.start === e.end) return `${TH_DAY_SHORT[s.getDay()]} ${s.getDate()} ${TH_SHORT[s.getMonth()]}`;
+  if (s.getMonth() === t.getMonth() && s.getFullYear() === t.getFullYear()) return `${s.getDate()}–${t.getDate()} ${TH_SHORT[s.getMonth()]}`;
+  return `${s.getDate()} ${TH_SHORT[s.getMonth()]} – ${t.getDate()} ${TH_SHORT[t.getMonth()]}`;
 }
 
 function fullDate(e, withWeekday = false) {
@@ -294,38 +295,25 @@ function currentList() {
 /* =========================================================
    เรนเดอร์
    ========================================================= */
-function cardHTML(e, { showDate = false } = {}) {
+function tagsLine(e) {
+  return [`<b>${esc(e.unitDisplay)}</b>`, esc(e.priority), e.category ? esc(e.category) : ''].filter(Boolean).join(' · ');
+}
+
+function cardHTML(e, { showDate = false, compact = false } = {}) {
   const st = statusOf(e);
-  const p = datePartsOf(e);
-  const prio = e.priority;
-  const prioCls = prio.includes('สำคัญมาก') ? 'hot' : prio.includes('สำคัญ') ? 'warn' : '';
-  const isLoan = e.group.includes('กองทุน') || e.tag.includes('กยศ');
-  const urgentTile = st.cls === 'now' || st.cls === 'soon' ? st.cls : '';
-  return `<a class="card u-${e.unitCode}${st.past ? ' is-past' : ''} ${urgentTile}" href="#e=${encodeURIComponent(e.id)}" data-id="${esc(e.id)}">
-    <div class="tile${p.long ? ' long' : ''}${p.tight ? ' tight' : ''}"><b>${esc(p.top)}</b><span>${esc(p.bot)}</span></div>
-    <div class="card-body">
-      <div class="row-top">
-        <div class="chips">
-          <span class="chip unit">${esc(e.unitDisplay)}</span>
-          <span class="chip ${prioCls}">${esc(prio)}</span>
-          ${e.category ? `<span class="chip ${isLoan ? 'loan' : ''}">${esc(e.category)}</span>` : ''}
-        </div>
-        ${st.label ? `<span class="when ${st.cls}">${esc(st.label)}</span>` : ''}
-      </div>
-      <h3 class="title">${esc(e.title)}</h3>
-      <ul class="meta">
-        ${showDate ? `<li>${ico('calendar')}<span>${esc(fullDate(e, true))}</span></li>` : ''}
-        <li>${ico('pin')}<span>${esc(e.location)}</span></li>
-        <li>${ico('users')}<span>${esc(e.audience)}</span></li>
-      </ul>
-    </div>
+  return `<a class="card u-${e.unitCode}${st.past ? ' is-past' : ''}" href="#e=${encodeURIComponent(e.id)}" data-id="${esc(e.id)}">
+    <div class="card-top"><span class="date">${esc(showDate ? fullDate(e) : shortDate(e))}</span>${st.label ? `<span class="when ${st.cls}">${esc(st.label)}</span>` : ''}</div>
+    <h3 class="title">${esc(e.title)}</h3>
+    <p class="meta">${esc(e.location)}</p>
+    ${compact ? '' : `<p class="meta">${esc(e.audience)}</p>`}
+    <p class="tags">${tagsLine(e)}</p>
   </a>`;
 }
 
 function emptyHTML(title, text, action) {
   const btn = action === 'reset' ? '<button type="button" class="btn-ghost" data-action="reset">ล้างตัวกรอง</button>'
     : action === 'showpast' ? '<button type="button" class="btn-ghost" data-action="showpast">แสดงกิจกรรมที่ผ่านแล้ว</button>' : '';
-  return `<div class="empty">${ico('empty')}<b>${esc(title)}</b><span>${text}</span>${btn}</div>`;
+  return `<div class="empty"><b>${esc(title)}</b><span>${text}</span>${btn}</div>`;
 }
 
 function renderFilters() {
@@ -361,17 +349,8 @@ function renderNext() {
     .slice(0, 6);
   if (!show || !cands.length) { sec.hidden = true; return; }
   sec.hidden = false;
-  $('#upNextSub').textContent = 'เลื่อนดู →';
-  $('#upNextRow').innerHTML = cands.map((e, i) => {
-    const st = statusOf(e);
-    return `<a class="next-card u-${e.unitCode}${i === 0 ? ' first' : ''}" href="#e=${encodeURIComponent(e.id)}" data-id="${esc(e.id)}">
-      <div class="next-top"><span class="when ${st.cls}">${esc(st.label || fullDate(e))}</span><span class="chip unit">${esc(e.unitDisplay)}</span></div>
-      <h3>${esc(e.title)}</h3>
-      <ul class="meta">
-        <li>${ico('calendar')}<span>${esc(fullDate(e))}</span></li>
-        <li>${ico('pin')}<span>${esc(e.location)}</span></li>
-      </ul></a>`;
-  }).join('');
+  $('#upNextSub').textContent = '';
+  $('#upNextRow').innerHTML = cands.map(e => cardHTML(e, { compact: true })).join('');
 }
 
 function renderList() {
@@ -392,7 +371,7 @@ function renderList() {
   // ข้อความแนะนำในมุมมอง "บังคับ"
   if (state.view === 'required' && !searching) {
     notice.hidden = false;
-    notice.innerHTML = `${ico('info')}<span>รวมกิจกรรมที่ปฏิทินระบุว่า “สำคัญ” และกิจกรรมหลักของนักศึกษา เช่น ปฐมนิเทศ ไหว้ครู ตรวจสุขภาพ ปฏิทินต้นทางไม่ได้แยกกิจกรรมบังคับโดยตรง โปรดตรวจสอบประกาศหรือสอบถามอาจารย์ที่ปรึกษาอีกครั้ง</span>`;
+    notice.innerHTML = `<span>รวมกิจกรรมที่ปฏิทินระบุว่า “สำคัญ” และกิจกรรมหลักของนักศึกษา เช่น ปฐมนิเทศ ไหว้ครู ตรวจสุขภาพ ปฏิทินต้นทางไม่ได้แยกกิจกรรมบังคับโดยตรง โปรดตรวจสอบประกาศหรือสอบถามอาจารย์ที่ปรึกษาอีกครั้ง</span>`;
   } else notice.hidden = true;
 
   // เนื้อหา
@@ -466,37 +445,30 @@ let openId = null;
 
 function sheetHTML(e) {
   const st = statusOf(e);
-  const prio = e.priority;
-  const prioCls = prio.includes('สำคัญมาก') ? 'hot' : prio.includes('สำคัญ') ? 'warn' : '';
   const credits = e.unitCode !== 'TBC' && e.unitCredits ? e.unitCredits : '?';
   const rows = [
-    ['calendar', 'วัน/เวลา', fullDate(e, true) + (st.label && !st.past ? ` · ${st.label}` : st.past ? ' · ผ่านไปแล้ว' : '')],
-    ['pin', 'สถานที่', e.location],
-    ['users', 'กลุ่มเป้าหมาย', e.audience],
-    ['building', 'ผู้รับผิดชอบ', e.owner || e.group],
-    ['clipboard', 'ควรเตรียม', e.prepare],
-  ].filter(r => r[2]);
+    ['วัน/เวลา', fullDate(e, true) + (st.past ? ' · ผ่านไปแล้ว' : st.label ? ` · ${st.label}` : '')],
+    ['สถานที่', e.location],
+    ['กลุ่มเป้าหมาย', e.audience],
+    ['ผู้รับผิดชอบ', e.owner || e.group],
+    ['ควรเตรียม', e.prepare],
+  ].filter(r => r[1]);
   return `
-    <div class="chips">
-      <span class="chip unit u-${e.unitCode}">${esc(e.unitDisplay)}</span>
-      <span class="chip ${prioCls}">${esc(prio)}</span>
-      ${e.category ? `<span class="chip">${esc(e.category)}</span>` : ''}
-    </div>
+    <p class="sheet-tags">${tagsLine(e)}</p>
     <h2 id="sheetTitle">${esc(e.title)}</h2>
-    <dl class="rows">${rows.map(([ic, k, v]) => `<div class="row">${ico(ic)}<div><dt>${k}</dt><dd>${esc(v)}</dd></div></div>`).join('')}</dl>
+    <dl class="rows">${rows.map(([k, v]) => `<div class="row"><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
     <div class="unit-box u-${e.unitCode}">
-      <div class="unit-big"><b${String(credits).length > 2 ? ' class="sm"' : ''}>${esc(credits)}</b><span>${e.unitCode === 'TBC' ? 'SAMS' : esc(e.unitCode)}</span></div>
+      <div class="unit-big"><b>${esc(credits)}</b> <span>${e.unitCode === 'TBC' ? 'SAMS' : esc(e.unitCode)}</span></div>
       <div><b class="name">${esc(e.unitName)}</b><p>${esc(e.unitStatus)}</p></div>
     </div>`;
 }
 
 function actionsHTML(e) {
-  const cal = e.tbd ? '' : `
-    <a class="btn primary" href="${esc(calendarUrl(e))}" target="_blank" rel="noopener">${ico('calendar-plus')}เพิ่มลง Google Calendar</a>`;
-  const ics = e.tbd ? '' : `<button type="button" class="btn" data-action="ics">${ico('download')}ไฟล์ .ics</button>`;
+  const cal = e.tbd ? '' : `<a class="btn primary" href="${esc(calendarUrl(e))}" target="_blank" rel="noopener">เพิ่มลง Google Calendar</a>`;
+  const ics = e.tbd ? '' : '<button type="button" class="btn" data-action="ics">ไฟล์ .ics</button>';
   return `${cal}${ics}
-    <button type="button" class="btn" data-action="share">${ico('share')}แชร์</button>
-    <a class="btn" href="${esc(e.samsUrl || CONFIG.SAMS_URL)}" target="_blank" rel="noopener">${ico('external')}SAMS</a>`;
+    <button type="button" class="btn" data-action="share">แชร์</button>
+    <a class="btn" href="${esc(e.samsUrl || CONFIG.SAMS_URL)}" target="_blank" rel="noopener">เปิด SAMS</a>`;
 }
 
 function openDetail(id, { push = true } = {}) {
@@ -643,7 +615,7 @@ async function init() {
   } catch (err) {
     console.error(err);
     $('#list').setAttribute('aria-busy', 'false');
-    $('#list').innerHTML = `<div class="empty">${ico('empty')}<b>โหลดข้อมูลกิจกรรมไม่สำเร็จ</b><span>ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง</span><button type="button" class="btn-ghost" id="retry">ลองใหม่</button></div>`;
+    $('#list').innerHTML = `<div class="empty"><b>โหลดข้อมูลกิจกรรมไม่สำเร็จ</b><span>ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง</span><button type="button" class="btn-ghost" id="retry">ลองใหม่</button></div>`;
     $('#retry').addEventListener('click', () => location.reload());
     $('#summary').textContent = '';
     $('#monthBar').hidden = true;
